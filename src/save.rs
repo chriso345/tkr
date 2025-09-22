@@ -128,10 +128,13 @@ pub fn query_current_session() -> Option<Session> {
 pub fn session_totals() -> HashMap<String, i64> {
     let file_path = sessions_file();
 
-    let mut rdr = ReaderBuilder::new()
+    let mut rdr = match ReaderBuilder::new()
         .has_headers(false)
         .from_path(&file_path)
-        .expect("Could not open sessions.csv");
+    {
+        Ok(r) => r,
+        Err(_) => return HashMap::new(),
+    };
 
     let mut totals: HashMap<String, i64> = HashMap::new();
 
