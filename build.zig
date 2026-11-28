@@ -1,24 +1,24 @@
 const std = @import("std");
 
+const zon = @import("build.zig.zon");
+
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
-    const mod = b.addModule("tkr", .{
-        .root_source_file = b.path("src/root.zig"),
+    const build_options = b.addOptions();
+    build_options.addOption([]const u8, "version", zon.version);
+
+    const exe_mod = b.createModule(.{
+        .root_source_file = b.path("src/main.zig"),
         .target = target,
+        .optimize = optimize,
     });
+    exe_mod.addOptions("build", build_options);
 
     const exe = b.addExecutable(.{
         .name = "tkr",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/main.zig"),
-            .target = target,
-            .optimize = optimize,
-            .imports = &.{
-                .{ .name = "tkr", .module = mod },
-            },
-        }),
+        .root_module = exe_mod,
     });
 
     b.installArtifact(exe);
