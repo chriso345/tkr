@@ -162,12 +162,15 @@ pub fn startSession(
     var store = try Store.open(io, allocator, env);
     defer store.close();
 
+    const upper = try std.ascii.allocUpperString(allocator, name);
+    defer allocator.free(upper);
+
     const now = nowSeconds(io);
     _ = try store.stopRunning(out, now);
-    try store.append(.{ .name = name, .start = now, .end = null });
+    try store.append(.{ .name = upper, .start = now, .end = null });
     try store.save();
 
-    try out.print("Started session {s}\n", .{displayName(name)});
+    try out.print("Started session {s}\n", .{displayName(upper)});
 }
 
 pub fn stopSession(
@@ -237,23 +240,26 @@ pub fn querySession(
         return;
     }
 
+    const upper = try std.ascii.allocUpperString(allocator, name);
+    defer allocator.free(upper);
+
     var total: u64 = 0;
     var matches: usize = 0;
     var running = false;
     for (0..store.count()) |i| {
         const s = try store.row(i);
-        if (!std.mem.eql(u8, s.name, name)) continue;
+        if (!std.mem.eql(u8, s.name, upper)) continue;
         matches += 1;
         total += elapsed(s, now);
         if (s.end == null) running = true;
     }
 
     if (matches == 0) {
-        try out.print("No sessions named '{s}' found\n", .{name});
+        try out.print("No sessions named '{s}' found\n", .{upper});
         return;
     }
     try out.print("Session '{s}': {f} across {d} session{s}{s}\n", .{
-        name,
+        upper,
         fmtDuration(total),
         matches,
         plural(matches),
