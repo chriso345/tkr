@@ -5,46 +5,37 @@ const Io = std.Io;
 
 const actions = @import("actions.zig");
 
-// TODO: Can these be auto-generated??
-const TKR_HELP =
-    \\Usage: tkr COMMAND [OPTIONS]
-    \\
-    \\Commands:
-    \\  start          Start a new session (stops any existing session)
-    \\  stop           Stop the current session
-    \\  total          Show the total time for all sessions
-    \\  query          Query the current session or total time for a specific session
-    \\  reset          Reset all session data (dangerous)
-    \\
-    \\Options:
-    \\  --help, -h     Print this menu and exit
-    \\  --version, -V  Print version number and exit
-    \\
-    \\
-;
-
-const TKR_START_HELP =
-    \\Usage: tkr start [--session SESSION_NAME]
-    \\
-    \\...
-;
-
 const Options = union(enum) {
     // Start a new session (stops any existing session)
     start: struct {
         session: []const u8 = "",
+
+        h: bool = false,
+        help: bool = false,
     },
     // Stop the current session
-    stop: struct {},
+    stop: struct {
+        h: bool = false,
+        help: bool = false,
+    },
     // Show the total time for all sessions
-    total: struct {},
+    total: struct {
+        h: bool = false,
+        help: bool = false,
+    },
     // Query the current session or total time for a specific session
     query: struct {
         session: []const u8 = "",
+
+        h: bool = false,
+        help: bool = false,
     },
     // Reset all session data (dangerous)
     reset: struct {
         yes: bool = false,
+
+        h: bool = false,
+        help: bool = false,
     },
 
     help: bool,
@@ -71,22 +62,42 @@ pub fn main(init: std.process.Init) !void {
 
     switch (cmd) {
         .start => |opts| {
-            try actions.startSession(io, init.gpa, init.environ_map, stdout_writer, opts.session);
+            if (opts.help or opts.h) {
+                try @import("help.zig").printHelp(stdout_writer, .start);
+            } else {
+                try actions.startSession(io, init.gpa, init.environ_map, stdout_writer, opts.session);
+            }
         },
-        .stop => {
-            try actions.stopSession(io, init.gpa, init.environ_map, stdout_writer);
+        .stop => |opts| {
+            if (opts.help or opts.h) {
+                try @import("help.zig").printHelp(stdout_writer, .stop);
+            } else {
+                try actions.stopSession(io, init.gpa, init.environ_map, stdout_writer);
+            }
         },
         .reset => |opts| {
-            try actions.resetSessions(io, init.gpa, init.environ_map, stdout_writer, opts.yes);
+            if (opts.help or opts.h) {
+                try @import("help.zig").printHelp(stdout_writer, .reset);
+            } else {
+                try actions.resetSessions(io, init.gpa, init.environ_map, stdout_writer, opts.yes);
+            }
         },
-        .total => {
-            try actions.totalTime(io, init.gpa, init.environ_map, stdout_writer);
+        .total => |opts| {
+            if (opts.help or opts.h) {
+                try @import("help.zig").printHelp(stdout_writer, .total);
+            } else {
+                try actions.totalTime(io, init.gpa, init.environ_map, stdout_writer);
+            }
         },
         .query => |opts| {
-            try actions.querySession(io, init.gpa, init.environ_map, stdout_writer, opts.session);
+            if (opts.help or opts.h) {
+                try @import("help.zig").printHelp(stdout_writer, .query);
+            } else {
+                try actions.querySession(io, init.gpa, init.environ_map, stdout_writer, opts.session);
+            }
         },
         .help, .h => {
-            try printHelp(stdout_writer);
+            try @import("help.zig").printHelp(stdout_writer, .none);
         },
         .version, .V => {
             try printVersion(stdout_writer);
@@ -94,10 +105,6 @@ pub fn main(init: std.process.Init) !void {
         else => unreachable,
     }
     try stdout_writer.flush();
-}
-
-fn printHelp(writer: *Io.Writer) Io.Writer.Error!void {
-    try writer.print(TKR_HELP, .{});
 }
 
 fn printVersion(writer: *Io.Writer) Io.Writer.Error!void {
@@ -113,13 +120,13 @@ fn parseArgs(args: []const []const u8) !Options {
             var payload: field_type = .{};
             try parseStructFields(field_type, &payload, args[1..]);
             return @unionInit(Options, field_name, payload);
-        } else if (@typeInfo(field_type) == .bool and args[0].len > 3 and std.mem.startsWith(u8, args[0], "--")) {
-            const cli_name = args[0][2..];
-            if (matchesFlagName(field_name, cli_name)) {
-                return @unionInit(Options, field_name, true);
-            }
-        } else if (@typeInfo(field_type) == .bool and args[0].len == 2 and std.mem.startsWith(u8, args[0], "-")) {
-            const cli_name = args[0][1..];
+        } else if (@typeInfo(field_type) == .bool and
+            (args[0].len > 3 and std.mem.startsWith(u8, args[0], "--") or
+                (args[0].len == 2 and std.mem.startsWith(u8, args[0], "-"))))
+        {
+            var cli_name = args[0][1..];
+            if (args[0].len > 3) cli_name = cli_name[1..];
+
             if (matchesFlagName(field_name, cli_name)) {
                 return @unionInit(Options, field_name, true);
             }
@@ -139,8 +146,12 @@ fn parseStructFields(comptime S: type, target: *S, args: []const []const u8) !vo
         const arg = args[i];
 
         // --flag handling: bools are switches, everything else takes a value
-        if (std.mem.startsWith(u8, arg, "--")) {
-            const flag_name = arg[2..];
+        if ((arg.len > 3 and std.mem.startsWith(u8, arg, "--")) or
+            (arg.len == 2 and std.mem.startsWith(u8, arg, "-")))
+        {
+            var flag_name = arg[1..];
+            if (arg.len > 3) flag_name = flag_name[1..];
+
             var matched = false;
             inline for (info.field_names, info.field_types) |name, T| {
                 if (!matched and matchesFlagName(name, flag_name)) {
