@@ -1,8 +1,11 @@
 const std = @import("std");
-const Io = std.Io;
-
 const build = @import("build");
 
+const Io = std.Io;
+
+const actions = @import("actions.zig");
+
+// TODO: Can these be auto-generated??
 const TKR_HELP =
     \\Usage: tkr COMMAND [OPTIONS]
     \\
@@ -13,16 +16,24 @@ const TKR_HELP =
     \\  query         Query the current session or total time for a specific session
     \\  reset         Reset all session data (dangerous)
     \\
-    \\General Options:
+    \\Options:
     \\  --help        Print this menu and exit
     \\  --version     Print version number and exit
     \\
     \\
 ;
 
+const TKR_START_HELP =
+    \\Usage: tkr start [--session SESSION_NAME]
+    \\
+    \\...
+;
+
 const Options = union(enum) {
     // Start a new session (stops any existing session)
-    start: struct {},
+    start: struct {
+        session: []const u8 = "",
+    },
     // Stop the current session
     stop: struct {},
     // Show the total time for all sessions
@@ -53,8 +64,9 @@ pub fn main(init: std.process.Init) !void {
     const stdout_writer = &stdout_file_writer.interface;
 
     switch (cmd) {
-        .start => {
-            try stdout_writer.print("START\n", .{});
+        .start => |opts| {
+            try stdout_writer.print("Starting:\n  Session: {s}\n", .{opts.session});
+            try actions.createSession(init.io, init.gpa, init.environ_map);
         },
         .stop => {
             try stdout_writer.print("STOP\n", .{});
@@ -88,7 +100,7 @@ fn printVersion(writer: *Io.Writer) Io.Writer.Error!void {
 }
 
 fn parseArgs(args: []const []const u8) !Options {
-    if (args.len == 0) return error.MissingArgument;
+    if (args.len == 0) return error.MissingArgument; // TODO: Should print help menu
 
     const union_info = @typeInfo(Options).@"union";
     inline for (union_info.field_names, union_info.field_types) |field_name, field_type| {
@@ -109,29 +121,63 @@ fn parseArgs(args: []const []const u8) !Options {
 }
 
 fn parseStructFields(comptime S: type, target: *S, args: []const []const u8) !void {
-    const struct_info = @typeInfo(S).@"struct";
+    const info = @typeInfo(S).@"struct";
+    var pos_index: usize = 0; // number of positionals consumed so far (runtime)
     var i: usize = 0;
 
     while (i < args.len) : (i += 1) {
         const arg = args[i];
-        if (!std.mem.startsWith(u8, arg, "--")) return error.UnexpectedPositionalArg;
-        const flag_name = arg[2..];
 
-        var matched = false;
-        inline for (struct_info.field_names, struct_info.field_types) |field_name, field_type| {
-            if (matchesFlagName(field_name, flag_name)) {
-                matched = true;
-                if (field_type == bool) {
-                    @field(target, field_name) = true;
-                } else {
-                    i += 1;
-                    if (i >= args.len) return error.MissingFlagValue;
-                    @field(target, field_name) = try parseValue(field_type, args[i]);
+        // --flag handling: bools are switches, everything else takes a value
+        if (std.mem.startsWith(u8, arg, "--")) {
+            const flag_name = arg[2..];
+            var matched = false;
+            inline for (info.field_names, info.field_types) |name, T| {
+                if (!matched and matchesFlagName(name, flag_name)) {
+                    matched = true;
+                    if (T == bool) {
+                        @field(target, name) = true;
+                    } else {
+                        i += 1;
+                        if (i >= args.len) return error.MissingFlagValue;
+                        @field(target, name) = try parseValue(T, args[i]);
+                    }
                 }
             }
+            if (!matched) {
+                std.log.err("Unknown flag: {s}", .{arg});
+                return error.UnknownFlag;
+            }
+            continue;
         }
-        if (!matched) return error.UnknownFlag;
+
+        // Positional: assign to the pos_index-th non-bool field
+        var seen: usize = 0;
+        var assigned = false;
+        inline for (info.field_names, info.field_types) |name, T| {
+            if (T != bool and !assigned) {
+                if (seen == pos_index) {
+                    @field(target, name) = try parseValue(T, arg);
+                    assigned = true;
+                }
+                seen += 1;
+            }
+        }
+        if (!assigned) return error.ExtraPositionalArgument;
+        pos_index += 1;
     }
+}
+
+fn parseValue(comptime V: type, raw: []const u8) !V {
+    return switch (@typeInfo(V)) {
+        .int => try std.fmt.parseInt(V, raw, 10),
+        .float => try std.fmt.parseFloat(V, raw),
+        .pointer => |ptr| if (ptr.size == .slice and ptr.child == u8)
+            raw
+        else
+            @compileError("Unsupported pointer type"),
+        else => @compileError("Unsupported CLI field type: " ++ @typeName(V)),
+    };
 }
 
 fn matchesFlagName(comptime field_name: []const u8, cli_name: []const u8) bool {
@@ -141,13 +187,4 @@ fn matchesFlagName(comptime field_name: []const u8, cli_name: []const u8) bool {
         if (expected != b) return false;
     }
     return true;
-}
-
-fn parseValue(comptime V: type, raw: []const u8) !V {
-    return switch (@typeInfo(V)) {
-        .int => try std.fmt.parseInt(V, raw, 10),
-        .float => try std.fmt.parseFloat(V, raw),
-        .pointer => |ptr| if (ptr.size == .slice and ptr.child == u8) raw else @compileError("Unsupported pointer type"),
-        else => @compileError("Unsupported CLI field type: " ++ @typeName(V)),
-    };
 }
