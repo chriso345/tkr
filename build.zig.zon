@@ -3,7 +3,12 @@
     .version = "0.0.2",
     .fingerprint = 0x94bbbbe2c2cafa51,
     .minimum_zig_version = "0.17.0",
-    .dependencies = .{},
+    .dependencies = .{
+        .zig_csv = .{
+            .url = "git+https://github.com/DISTREAT/zig-csv#1a209e65534e504af661cd275f7362da25b0c393",
+            .hash = "zig_csv-2.0.0-W4JbozrYAAASYs63OFbdhxOAZu7mKMbl2e6xQp8xPq7o",
+        },
+    },
     .paths = .{
         "build.zig",
         "build.zig.zon",
