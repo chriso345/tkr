@@ -10,15 +10,15 @@ const TKR_HELP =
     \\Usage: tkr COMMAND [OPTIONS]
     \\
     \\Commands:
-    \\  start         Start a new session (stops any existing session)
-    \\  stop          Stop the current session
-    \\  total         Show the total time for all sessions
-    \\  query         Query the current session or total time for a specific session
-    \\  reset         Reset all session data (dangerous)
+    \\  start          Start a new session (stops any existing session)
+    \\  stop           Stop the current session
+    \\  total          Show the total time for all sessions
+    \\  query          Query the current session or total time for a specific session
+    \\  reset          Reset all session data (dangerous)
     \\
     \\Options:
-    \\  --help        Print this menu and exit
-    \\  --version     Print version number and exit
+    \\  --help, -h     Print this menu and exit
+    \\  --version, -V  Print version number and exit
     \\
     \\
 ;
@@ -39,12 +39,18 @@ const Options = union(enum) {
     // Show the total time for all sessions
     total: struct {},
     // Query the current session or total time for a specific session
-    query: struct {},
+    query: struct {
+        session: []const u8 = "",
+    },
     // Reset all session data (dangerous)
-    reset: struct {},
+    reset: struct {
+        yes: bool = false,
+    },
 
     help: bool,
+    h: bool,
     version: bool,
+    V: bool,
 
     none, // Required for the unreachable branch of switch
 };
@@ -65,25 +71,24 @@ pub fn main(init: std.process.Init) !void {
 
     switch (cmd) {
         .start => |opts| {
-            try stdout_writer.print("Starting:\n  Session: {s}\n", .{opts.session});
-            try actions.createSession(init.io, init.gpa, init.environ_map);
+            try actions.startSession(io, init.gpa, init.environ_map, stdout_writer, opts.session);
         },
         .stop => {
-            try stdout_writer.print("STOP\n", .{});
+            try actions.stopSession(io, init.gpa, init.environ_map, stdout_writer);
         },
-        .reset => {
-            try stdout_writer.print("RESET\n", .{});
+        .reset => |opts| {
+            try actions.resetSessions(io, init.gpa, init.environ_map, stdout_writer, opts.yes);
         },
         .total => {
-            try stdout_writer.print("TOTAL\n", .{});
+            try actions.totalTime(io, init.gpa, init.environ_map, stdout_writer);
         },
-        .query => {
-            try stdout_writer.print("QUERY\n", .{});
+        .query => |opts| {
+            try actions.querySession(io, init.gpa, init.environ_map, stdout_writer, opts.session);
         },
-        .help => {
+        .help, .h => {
             try printHelp(stdout_writer);
         },
-        .version => {
+        .version, .V => {
             try printVersion(stdout_writer);
         },
         else => unreachable,
@@ -108,8 +113,13 @@ fn parseArgs(args: []const []const u8) !Options {
             var payload: field_type = .{};
             try parseStructFields(field_type, &payload, args[1..]);
             return @unionInit(Options, field_name, payload);
-        } else if (@typeInfo(field_type) == .bool and std.mem.startsWith(u8, args[0], "--")) {
+        } else if (@typeInfo(field_type) == .bool and args[0].len > 3 and std.mem.startsWith(u8, args[0], "--")) {
             const cli_name = args[0][2..];
+            if (matchesFlagName(field_name, cli_name)) {
+                return @unionInit(Options, field_name, true);
+            }
+        } else if (@typeInfo(field_type) == .bool and args[0].len == 2 and std.mem.startsWith(u8, args[0], "-")) {
+            const cli_name = args[0][1..];
             if (matchesFlagName(field_name, cli_name)) {
                 return @unionInit(Options, field_name, true);
             }

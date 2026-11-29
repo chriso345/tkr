@@ -6,20 +6,21 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
-    const build_options = b.addOptions();
-    build_options.addOption([]const u8, "version", zon.version);
-
-    const exe_mod = b.createModule(.{
-        .root_source_file = b.path("src/main.zig"),
-        .target = target,
-        .optimize = optimize,
-    });
-    exe_mod.addOptions("build", build_options);
-
     const exe = b.addExecutable(.{
         .name = "tkr",
-        .root_module = exe_mod,
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/main.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
     });
+
+    const build_options = b.addOptions();
+    build_options.addOption([]const u8, "version", zon.version);
+    exe.root_module.addOptions("build", build_options);
+
+    const zig_csv = b.dependency("zig_csv", .{});
+    exe.root_module.addImport("zig_csv", zig_csv.module("zig_csv"));
 
     b.installArtifact(exe);
 
